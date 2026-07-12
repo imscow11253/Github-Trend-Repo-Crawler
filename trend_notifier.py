@@ -2,6 +2,7 @@
 """GitHub Trending -> Discord notifier. Stateless, stdlib only."""
 
 import base64
+import html
 import json
 import os
 import re
@@ -102,7 +103,7 @@ class _TrendingParser(HTMLParser):
             return
         field = self._capture
         if field == "description":
-            self._current["description"] += text
+            self._current["description"] += html.unescape(text)
         elif field == "language":
             self._current["language"] = text
         elif field == "stars":
@@ -169,13 +170,24 @@ def fetch_readme(owner: str, repo: str) -> str:
         return ""
 
 
+def _clean_markdown(text: str) -> str:
+    """Remove markdown syntax, leaving plain readable text."""
+    text = re.sub(r"```[\s\S]*?```", "", text)   # fenced code blocks
+    text = re.sub(r"`[^`]+`", "", text)           # inline code
+    text = re.sub(r"<[^>]+>", "", text)           # HTML tags
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)  # images
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)  # links → text only
+    text = re.sub(r"\[!\[.*?\]\].*", "", text)    # badge links
+    text = html.unescape(text)
+    return text
+
+
 def summarize_readme(text: str) -> str:
     """Extract first meaningful paragraph from README markdown (max README_MAX_CHARS chars)."""
     if not text:
         return ""
 
-    text = re.sub(r"```[\s\S]*?```", "", text)
-    text = re.sub(r"<[^>]+>", "", text)
+    text = _clean_markdown(text)
 
     summary_parts = []
     for line in text.splitlines():
@@ -184,13 +196,9 @@ def summarize_readme(text: str) -> str:
             if summary_parts:
                 break
             continue
-        if stripped.startswith("!["):
-            continue
         if stripped.startswith("#"):
             continue
         if re.match(r"^[-*_]{3,}$", stripped):
-            continue
-        if re.match(r"^\[!\[", stripped):
             continue
         summary_parts.append(stripped)
 
@@ -219,22 +227,23 @@ def build_discord_payload(repos: list) -> dict:
         description = repo.get("description", "").strip()
         summary = repo.get("readme_summary", "").strip()
 
-        badge = f"* {stars}"
+        # 헤더: "1. owner/repo"
+        field_name = f"{i}. {owner}/{name}"
+
+        # 설명은 description 우선, 없으면 README 요약 사용
+        desc_text = description or summary or "(설명 없음)"
+        # 너무 길면 자르기
+        if len(desc_text) > 120:
+            desc_text = desc_text[:120].rsplit(" ", 1)[0] + "..."
+
+        # 스타/언어 정보
+        star_info = f"⭐ {stars}"
         if stars_today:
-            badge += f" (+{stars_today} today)"
-        lang_part = f" | {language}" if language else ""
-        field_name = f"{i}. {owner}/{name}  {badge}{lang_part}"
+            star_info += f"  (+{stars_today} 오늘)"
+        if language:
+            star_info += f"  |  {language}"
 
-        parts = []
-        if description:
-            parts.append(description)
-        if summary and summary != "(요약 없음)":
-            parts.append(summary)
-        elif not description:
-            parts.append("(설명 없음)")
-        parts.append(url)
-
-        value = "\n".join(parts)
+        value = f"{star_info}\n{desc_text}\n{url}"
         if len(value) > FIELD_MAX_CHARS:
             value = value[: FIELD_MAX_CHARS - 1] + "..."
 
@@ -243,8 +252,8 @@ def build_discord_payload(repos: list) -> dict:
     return {
         "embeds": [
             {
-                "title": f"GitHub Trending -- {today}",
-                "color": 15548997,
+                "title": f"🔥 GitHub Trending  |  {today}",
+                "color": 0xF26522,
                 "fields": fields,
                 "footer": {"text": "github.com/trending"},
             }
