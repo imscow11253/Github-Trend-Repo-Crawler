@@ -31,7 +31,9 @@
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+- [ ] **I. Simplicity First** — Is this the simplest approach? Can complexity be removed?
+- [ ] **II. Working Software** — Will the feature be in a releasable state when merged?
+- [ ] **III. Easy to Use** — Is the interface intuitive and setup minimal?
 
 ## Project Structure
 
